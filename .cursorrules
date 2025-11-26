@@ -1,0 +1,475 @@
+## Purpose
+
+This file defines **architecture, conventions, and constraints** for the Suki React Native app.  
+All new code and refactors should follow these rules unless there is a strong, documented reason not to.
+
+---
+
+## Tech Stack Overview
+
+- **Runtime**: React Native `0.82.x`
+- **Language**: TypeScript
+- **Navigation**: `@react-navigation/native`, `@react-navigation/native-stack`, `@react-navigation/bottom-tabs`
+- **Styling**: NativeWind (Tailwind classes for React Native) + theme-driven colors
+- **Theming**: Custom `ThemeProvider` / `useTheme` in `src/theme`
+- **Icons**: `react-native-vector-icons` (Ionicons as the **preferred and default** icon set for all icons, including tab bar and in-screen icons)
+- **State Management**: `zustand` stores in `src/store` for shared/global state, React `useState`/`useReducer` for local state
+- **API Layer**: `src/api/client.ts` as the single HTTP client, feature-specific service modules under `src/api`
+- **Safe Area**: `SafeAreaProvider` at the root + `SafeAreaView` per-screen where needed
+
+---
+
+## Folder Structure & Responsibilities
+
+### Root
+
+- `App.tsx`
+  - Application entry point.
+  - Wraps the tree with:
+    - `SafeAreaProvider`
+    - `ThemeProvider`
+  - Renders `AppContent`, which contains:
+    - `StatusBar` configuration based on the active theme.
+    - `AppNavigator`.
+  - **Rule**: Do not put screen or business logic in `App.tsx`. It should remain thin: wiring providers and navigator only.
+
+- `global.css`
+  - Tailwind base, components, and utilities imports for NativeWind.
+  - **Rule**: Do not add arbitrary CSS here that depends on DOM; this project is React Native, and CSS here is only for NativeWind setup.
+
+- `tailwind.config.js`
+  - Contains NativeWind preset and content globs:
+    - `./App.tsx`
+    - `./components/**/*.{js,jsx,ts,tsx}`
+    - `./src/**/*.{js,jsx,ts,tsx}`
+  - **Rule**: When adding new top-level folders that use `className`, update the content globs here.
+
+### `src/`
+
+- `src/navigation/`
+  - `AppNavigator.tsx`
+    - Defines:
+      - Root stack (`createNativeStackNavigator`).
+      - Bottom tab navigator (`createBottomTabNavigator`).
+    - Applies navigation theme using values from `useTheme`.
+    - Configures tab bar icons (Ionicons) and screen options.
+  - `types.ts`
+    - Type definitions for navigation param lists (e.g. `RootStackParamList`, `MainTabParamList`).
+  - **Rules**:
+    - All **navigation configuration** (stacks, tabs, screen registration) lives here.
+    - Do not define navigators inside screens.
+    - When adding a new screen:
+      1. Add its route type to `types.ts`.
+      2. Register it in the appropriate navigator in `AppNavigator.tsx`.
+
+- `src/screens/`
+  - Structure:
+    - `Home/HomeScreen.tsx`
+    - `Search/SearchScreen.tsx`
+    - `Profile/ProfileScreen.tsx`
+    - `Settings/SettingsScreen.tsx`
+  - **Rules**:
+    - One folder per screen (e.g. `FeatureX/FeatureXScreen.tsx`).
+    - Screen file name must match pattern: `<Name>Screen.tsx`.
+    - Screens are **pure UI + state specific to that screen**. They should:
+      - Use `useTheme` for dynamic colors.
+      - Use NativeWind `className` for layout and typography.
+      - Avoid putting navigation setup or global providers in screens.
+    - If a screen grows large, extract reusable sub-components into:
+      - `src/components/` (if shared).
+      - The local screen folder (e.g. `Profile/components/ProfileStats.tsx`) if specific to that feature.
+
+- `src/components/`
+  - Shared, reusable presentational components (buttons, cards, list items, etc).
+  - **Rules**:
+    - Components must be **theme-aware**: accept `style` overrides or call `useTheme` as needed.
+    - Prefer `className` + small inline `style` for theme colors.
+    - Avoid embedding business logic or navigation logic in shared components; they should be stateless / low-logic where possible.
+
+- `src/theme/`
+  - `ThemeContext.tsx`:
+    - Exposes `ThemeProvider` and `useTheme`.
+    - Handles light/dark mode and `themeMode` (e.g. `light` / `dark` / `system` if used).
+  - `colors.ts`:
+    - `lightColors` and `darkColors` definitions.
+    - `ColorScheme` type.
+  - `index.ts`:
+    - Barrel exports for `ThemeProvider`, `useTheme`, and color types.
+  - **Rules**:
+    - All theme-related values (colors, spacing tokens if added later) live here.
+    - Do not hardcode hex colors in screens or components when the color is conceptually part of the theme (e.g. background, text, surface, border, primary, error).
+      - Exception: icon contrast color like `#FFFFFF` is acceptable when used on top of a theme color (e.g. inside a primary button).
+    - When adding new color roles (e.g. `success`, `warning`), add them to both `lightColors` and `darkColors` and update the type.
+
+- `src/utils/`
+  - `index.ts`:
+    - Place generic utility functions that are not UI-specific here.
+  - **Rule**: Keep UI-free, framework-agnostic helpers here (e.g. formatting, simple transformations).
+
+- `src/types/`
+  - Project-wide TypeScript types that don’t belong to a single feature.
+
+---
+
+## Styling & NativeWind Rules
+
+### General Principles
+
+- **Primary styling mechanism**: NativeWind via `className` on React Native components.
+- **Theming**:
+  - Use `useTheme()` to pull `colors` and apply them via `style` for anything that depends on the current theme (background, text, border, etc.).
+  - Example pattern:
+    ```tsx
+    const { colors } = useTheme();
+
+    <View
+      className="rounded-xl p-4 mb-4"
+      style={{ backgroundColor: colors.surface }}
+    >
+      <Text
+        className="text-base font-medium"
+        style={{ color: colors.text }}
+      >
+        Title
+      </Text>
+    </View>
+    ```
+
+### What goes in `className` vs `style`
+
+- **Use `className` for**:
+  - Layout: `flex`, `flex-row`, `items-center`, `justify-between`, etc.
+  - Spacing: `p-4`, `px-4`, `py-3`, `mt-4`, `mb-2`, `space-y-3`, etc.
+  - Typography: `text-sm`, `text-base`, `text-lg`, `font-semibold`, `font-bold`, `uppercase`, etc.
+  - Common shapes: `rounded`, `rounded-xl`, `border`, `border-b`, etc.  
+    (Border color should still come from the theme when important.)
+
+- **Use inline `style` for**:
+  - Any color that should react to theme:
+    - `backgroundColor: colors.background | surface | card | primary | error | ...`
+    - `color: colors.text | textSecondary | ...`
+    - `borderColor: colors.border`
+  - Values not easily expressible via Tailwind (e.g. custom `paddingLeft` to account for an icon inside `TextInput`).
+
+### StyleSheet
+
+- **Rule**: Do **not** use `StyleSheet.create` in new code.
+  - Existing screens have been migrated to NativeWind + theme; keep them that way.
+  - If legacy `StyleSheet` usage remains elsewhere, prefer refactoring to `className` + `style` when touching those files.
+
+---
+
+## Icons Rules
+
+- **Icon library**: `react-native-vector-icons`
+  - **Default set**: `Ionicons`
+    - Import as:
+      ```ts
+      import Ionicons from 'react-native-vector-icons/Ionicons';
+      ```
+
+### Usage Guidelines
+
+- **For tab bar icons** (in `AppNavigator.tsx`):
+  - Always use `Ionicons` configured via React Navigation’s `tabBarIcon`:
+    ```tsx
+    tabBarIcon: ({ color, size }) => (
+      <Ionicons name="home" size={size} color={color} />
+    )
+    ```
+  - Do not import other icon sets for tabs.
+
+- **For in-screen icons**:
+  - Prefer `Ionicons` unless there is a strong design requirement for a different set.
+  - Keep naming consistent and descriptive (`person`, `settings`, `search`, etc.).
+  - Use theme colors where appropriate:
+    ```tsx
+    const { colors } = useTheme();
+    <Ionicons name="search" size={20} color={colors.textSecondary} />
+    ```
+
+- **Do NOT use**:
+  - `lucide-react-native` or other SVG-based icon libraries that require `react-native-svg` unless explicitly re-approved.
+  - Any icon source that would reintroduce the `rnsvgpath` / `react-native-svg` native integration issues we removed.
+
+---
+
+## Navigation Rules
+
+### Stack & Tabs
+
+- **AppNavigator** is the single place where:
+  - The root stack (`RootStackParamList`) is defined and used.
+  - The main bottom tab navigator (`MainTabParamList`) is defined and used.
+  - Screen registration happens.
+
+- **Adding a new screen**:
+  1. **Create the screen file** in `src/screens/<Name>/<Name>Screen.tsx`.
+  2. **Add route types** to `src/navigation/types.ts`:
+     - Add route to `MainTabParamList` or a stack param list as needed.
+  3. **Register in `AppNavigator.tsx`**:
+     - Import the screen.
+     - Add a `<Tab.Screen />` or `<Stack.Screen />` with:
+       - `name` matching the route key in the param list.
+       - Appropriate `options` (title, icon, etc.).
+
+### Theming in Navigation
+
+- `AppNavigator` pulls `colors` and `isDark` from `useTheme` and merges them into React Navigation’s theme objects:
+  - Use this pattern:
+    ```ts
+    const navigationTheme = isDark ? DarkTheme : DefaultTheme;
+    const customTheme = {
+      ...navigationTheme,
+      colors: {
+        ...navigationTheme.colors,
+        primary: colors.primary,
+        background: colors.background,
+        card: colors.card,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.error,
+      },
+    };
+    ```
+  - **Rule**: If you add new navigators, follow the same approach for theming instead of hardcoding colors.
+
+### Header & Tab Options
+
+- Headers:
+  - Use `headerStyle.backgroundColor = colors.headerBackground` (or equivalent) from the theme.
+  - Use `headerTintColor = colors.headerText`.
+  - Titles should be short and descriptive.
+
+- Tab bar:
+  - `tabBarActiveTintColor = colors.primary`
+  - `tabBarInactiveTintColor = colors.textSecondary`
+  - `tabBarStyle.backgroundColor = colors.tabBar`
+  - `tabBarStyle.borderTopColor = colors.tabBarBorder`
+
+---
+
+## Theme Rules
+
+### Theme Provider & Hook
+
+- Always consume theme via:
+  ```ts
+  import { useTheme } from '../theme'; // or '../../theme' from screens
+  const { colors, isDark, themeMode, setThemeMode } = useTheme();
+  ```
+
+- `colors` object should at least contain:
+  - `background`, `card`, `surface`
+  - `text`, `textSecondary`
+  - `primary`, `error`
+  - `border`, `tabBar`, `tabBarBorder`, `headerBackground`, `headerText`
+  - Extend this centrally in `colors.ts` as needed.
+
+### Dark Mode Handling
+
+- `SettingsScreen` controls dark mode via:
+  - `themeMode` (`'light' | 'dark' | 'system'` depending on implementation).
+  - `isDark` boolean.
+  - `setThemeMode` to change mode.
+- **Rule**:
+  - Any global theme preference UI must go through `useTheme` and must **not** manage separate local theme state.
+
+### Colors in Components
+
+- **Never hardcode** conceptual theme colors:
+  - Avoid things like `style={{ backgroundColor: '#000000' }}` or `'#FFFFFF'` directly for surfaces / backgrounds / texts.
+  - Use `colors.<role>` instead.
+- **Allowed hardcodes**:
+  - Contrast constants (e.g. white text on a primary-colored button) where the *role* is "inverted" rather than primary theme color:
+    ```tsx
+    <Text className="text-white">Button</Text>
+    ```
+  - But if you ever need to theme that as well, move it into `colors`.
+
+---
+
+## Safe Area Rules
+
+- Root:
+  - `App.tsx` wraps the app with `SafeAreaProvider`.
+  - **Do not** add additional `SafeAreaProvider` instances.
+
+- Screens:
+  - Each screen may use `SafeAreaView` from `react-native-safe-area-context`:
+    - Pattern:
+      ```tsx
+      <SafeAreaView
+        edges={['bottom']}
+        className="flex-1"
+        style={{ backgroundColor: colors.background }}>
+        {/* Screen content */}
+      </SafeAreaView>
+      ```
+  - `edges`:
+    - Use `['bottom']` when the navigator/header already handles the top inset.
+    - Use `['top', 'bottom']` only if the screen explicitly needs control over both.
+  - **Rule**: Decide safe area behavior per screen; do not wrap `AppNavigator` again in `SafeAreaView`.
+
+---
+
+## General Coding Conventions
+
+- **TypeScript**
+  - Always type props and navigation params explicitly.
+  - Use types from `src/navigation/types.ts` for screen props (`NativeStackScreenProps`, `BottomTabScreenProps`, or merged types).
+
+- **Imports**
+  - Prefer **absolute imports** within `src` if configured; otherwise, use clean relative paths (`'../../theme'`, not deep relative chains that cross features unnecessarily).
+  - Group imports:
+    1. React / React Native.
+    2. Third-party libs (navigation, icons, etc.).
+    3. Internal modules (theme, components, screens).
+
+- **State & Logic**
+  - Keep screens responsible for:
+    - UI state.
+    - Lightweight UI-specific logic.
+  - Heavy or reusable logic should move into:
+    - Custom hooks (e.g. `src/hooks/useSomething.ts`).
+    - Utilities (`src/utils`).
+
+- **When creating new features**
+  - Create a new folder under `src/screens/<FeatureName>/`.
+  - Use:
+    - `className` for layout.
+    - `useTheme()` for colors.
+    - Ionicons for icons.
+    - `SafeAreaView` at the top of the screen as done in existing screens.
+
+---
+
+## Hooks & Contexts
+
+- **React Contexts**
+  - **Theme** is managed via a single `ThemeContext` in `src/theme/ThemeContext.tsx`.
+  - **Rule**: Avoid creating many new global React contexts for general app state; prefer **Zustand** for global state and keep React Context for cross-cutting configuration (e.g. theme, feature flags) only when really necessary.
+  - When creating a new context:
+    - Put it under a clear folder, e.g. `src/context/MyFeatureContext.tsx`.
+    - Provide both a `Provider` and a `useMyFeature` hook wrapper.
+    - Keep context values serializable and simple (avoid large mutable classes).
+
+- **Custom Hooks (`src/hooks/`)**
+  - Use `src/hooks` for reusable logic that:
+    - Combines **state + side effects** (e.g. data fetching).
+    - Wraps access to **Zustand stores**, so screens don’t need to know store internals.
+    - Encapsulates common UI behaviors (debounced search, pagination, etc.).
+  - **Naming**:
+    - Hooks must start with `use` (e.g. `useUserProfile`, `useSearch`, `useNotifications`).
+  - **Rules**:
+    - Hooks should not perform navigation directly; instead:
+      - Return callbacks that the caller can wire to navigation.
+    - Hooks should not import screen components; keep them dependency-light.
+
+---
+
+## State Management (Zustand)
+
+- **Library**: `zustand` (already added to `package.json`).
+- **Store location**: `src/store/`
+  - Example: `src/store/useAppStore.ts` contains global app UI state (e.g. `notificationsEnabled`).
+  - Each logical domain can have its own store file:
+    - `useAuthStore.ts`, `useSettingsStore.ts`, etc.
+
+- **Pattern**
+  - Define stores like:
+    ```ts
+    import { create } from 'zustand';
+
+    type AppState = {
+      notificationsEnabled: boolean;
+      setNotificationsEnabled: (enabled: boolean) => void;
+    };
+
+    export const useAppStore = create<AppState>(set => ({
+      notificationsEnabled: true,
+      setNotificationsEnabled: notificationsEnabled => set({ notificationsEnabled }),
+    }));
+    ```
+  - Consume in components or hooks:
+    ```ts
+    const notificationsEnabled = useAppStore(state => state.notificationsEnabled);
+    const setNotificationsEnabled = useAppStore(state => state.setNotificationsEnabled);
+    ```
+
+- **When to use Zustand vs local state**
+  - **Use Zustand** when:
+    - The state is needed **across multiple screens/components** (e.g. auth, user profile, global settings).
+    - You want **persistence** or global subscriptions later.
+  - **Use local `useState` / `useReducer`** when:
+    - The state is strictly local to a single screen or component.
+    - Sharing it globally would add unnecessary coupling.
+
+- **Rules**
+  - Do not create one giant “god” store; prefer **small, focused stores**.
+  - Do not access Zustand stores directly in lower-level libraries (`src/utils`, `src/api`); keep stores at the **UI / hooks layer**.
+  - Prefer small selectors (`state => state.value`) to avoid unnecessary re-renders.
+
+---
+
+## API & Services Layer
+
+- **Base HTTP client**
+  - Located at `src/api/client.ts`.
+  - Provides typed helpers:
+    - `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`.
+  - Centralizes:
+    - Base URL (`BASE_URL` constant).
+    - JSON request/response handling.
+    - Basic error handling.
+
+- **Services**
+  - For each feature/domain, create a service file under `src/api/`, e.g.:
+    - `src/api/authService.ts`
+    - `src/api/userService.ts`
+    - `src/api/settingsService.ts`
+  - Services:
+    - Export plain async functions (no React hooks) that call `apiGet` / `apiPost` etc.
+    - Contain all endpoint URLs and request/response typing.
+  - Example:
+    ```ts
+    import { apiGet, apiPost } from './client';
+
+    export type User = { id: string; name: string };
+
+    export function fetchCurrentUser() {
+      return apiGet<User>('/me');
+    }
+
+    export function updateProfile(data: Partial<User>) {
+      return apiPost<User, Partial<User>>('/me', data);
+    }
+    ```
+
+- **Hooks + Services**
+  - Data-fetching hooks live in `src/hooks`, call services, and expose UI-friendly state:
+    - `src/hooks/useCurrentUser.ts` uses `fetchCurrentUser`.
+  - Screens should:
+    - **Not call `fetch` directly**.
+    - Prefer **hooks or service functions**.
+
+- **Rules**
+  - All network calls go through `src/api/client.ts` and service modules.
+  - Keep base URL and common headers in `client.ts`; do not duplicate them in services.
+  - Handle cross-cutting concerns (auth headers, logging) in `client.ts` or a small wrapper around it, not in every service.
+
+
+---
+
+## Summary
+
+- **Styling**: NativeWind + `useTheme` colors. No new `StyleSheet.create`.
+- **Icons**: `react-native-vector-icons/Ionicons` only, unless re-approved.
+- **Navigation**: Centralized in `src/navigation/AppNavigator.tsx` and `src/navigation/types.ts`.
+- **Structure**: One folder per screen under `src/screens`, plus shared components in `src/components`.
+- **Theme**: All color and mode logic goes through `src/theme` and `useTheme`.
+- **Safe Areas**: Single global `SafeAreaProvider`, per-screen `SafeAreaView`.
+
+Follow these rules to keep the codebase consistent, themeable, and easy to extend.
+
+
